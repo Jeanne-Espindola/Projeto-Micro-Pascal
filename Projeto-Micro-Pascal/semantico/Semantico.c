@@ -6,7 +6,7 @@
 #include "Semantico.h"
 #include "TabelaSimbolos.h"
 #include "VerificadorLogico.h"
-
+#include "VerificadorAritmetico.h"
 
 
 #define TAMANHO_TABELA 211   
@@ -86,21 +86,16 @@ static const char *simbolo(OperadorSem op) {
 }
 
 static TipoSemantico aritmetico(OperadorSem op, TipoSemantico e, TipoSemantico d) {
+    TipoSemantico r;
     switch (op) {
         case OP_SOMA: case OP_SUB:
-            if (e == TIPO_INTEGER && d == TIPO_INTEGER) return TIPO_INTEGER;
-            if (e == TIPO_REAL    && d == TIPO_REAL)    return TIPO_REAL;
-            if (e == TIPO_CHARACTER && d == TIPO_INTEGER) return TIPO_CHARACTER;
-            return TIPO_ERRO;
-        case OP_MULT:
-            if (e == TIPO_INTEGER && d == TIPO_INTEGER) return TIPO_INTEGER;
-            if (e == TIPO_REAL    && d == TIPO_REAL)    return TIPO_REAL;
-            return TIPO_ERRO;
-        case OP_DIV_INT:
-            return (e == TIPO_INTEGER && d == TIPO_INTEGER) ? TIPO_INTEGER : TIPO_ERRO;
-        case OP_DIV_REAL:
-            return (e == TIPO_REAL && d == TIPO_REAL) ? TIPO_REAL : TIPO_ERRO;
-        default: return TIPO_ERRO;
+            r = verificarOperacaoNumerica(e, d);
+            if (r == TIPO_ERRO) r = verificarCaractereInteiro(e, d);
+            return r;
+        case OP_MULT:     return verificarOperacaoNumerica(e, d);
+        case OP_DIV_INT:  return verificarDivisaoInteira(e, d);
+        case OP_DIV_REAL: return verificarDivisaoReal(e, d);
+        default:          return TIPO_ERRO;
     }
 }
 
@@ -125,11 +120,10 @@ TipoSemantico tipoBinario(OperadorSem op, TipoSemantico e, TipoSemantico d, int 
 
 TipoSemantico tipoMenosUnario(TipoSemantico t, int linha) {
     if (t == TIPO_ERRO) return TIPO_ERRO;
-    if (!tipoNumerico(t)) {
+    TipoSemantico r = verificarMenosUnario(t);
+    if (r == TIPO_ERRO)
         erroSemantico(linha, "menos unario nao se aplica a %s", nomeTipo(t));
-        return TIPO_ERRO;
-    }
-    return t;
+    return r;
 }
 
 TipoSemantico tipoNot(TipoSemantico t, int linha) {

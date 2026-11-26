@@ -1,8 +1,11 @@
+#ifndef TABELA_SIMBOLOS_H
 #define TABELA_SIMBOLOS_H
-#include "tipos.h"
 
-typdef struct simbolos{
-    Tiposemantico tipo;
+#include "Tipos.h"
+
+typedef struct simbolos {
+    char nome[100];
+    TipoSemantico tipo;
 } Simbolos;
 
 
@@ -21,3 +24,5 @@ int inserir(Hash *ha, char *nome, TipoSemantico tipo);
 int consultar(Hash *ha, char *nome, Simbolos *out);
 void imprimir(Hash *ha);
 void liberar(Hash *ha);
+
+#endif

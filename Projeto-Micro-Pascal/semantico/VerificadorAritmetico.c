@@ -14,14 +14,14 @@ TipoSemantico verificarOperacaoNumerica(TipoSemantico esquerdo, TipoSemantico di
     return TIPO_ERRO;
 }
 
-TipoSemantico verificadorCaractereInteiro(TipoSemantico esquerdo, TipoSemantico direito){
+TipoSemantico verificarCaractereInteiro(TipoSemantico esquerdo, TipoSemantico direito){
     if(esquerdo == TIPO_CHARACTER && direito == TIPO_INTEGER){
         return TIPO_CHARACTER;
     }
     return TIPO_ERRO;
 }
 
-TipoSemantico verificadorDivisaoInteira(TipoSemantico esquerdo, TipoSemantico direito){
+TipoSemantico verificarDivisaoInteira(TipoSemantico esquerdo, TipoSemantico direito){  
     if(esquerdo == TIPO_INTEGER && direito == TIPO_INTEGER){
         return TIPO_INTEGER;
     }

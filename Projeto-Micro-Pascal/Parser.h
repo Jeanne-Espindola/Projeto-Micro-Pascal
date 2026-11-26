@@ -10,7 +10,7 @@ typedef struct {
     Token tokenAtual;
 } Parser;
 
-void iniciarParser(Parser* p, const char* codigoFonte);
-void analisar(Parser* p);
 
+void parser_init(Parser* p, const char* codigoFonte);
+void parser_analisar(Parser* p);
 #endif

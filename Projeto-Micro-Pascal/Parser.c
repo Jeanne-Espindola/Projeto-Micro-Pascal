@@ -1,6 +1,11 @@
 #include "Parser.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include "semantico/Semantico.h"
+
+#define MAX_NOME 64
+#define MAX_DECL 1024
 
 static void avancar(Parser* p);
 static void erroSintaxe(Parser* p);
@@ -9,7 +14,7 @@ static void consumir(Parser* p, TipoDoToken tipoEsperado);
 static void programa(Parser* p);
 static void secaoVar(Parser* p);
 static void declVar(Parser* p);
-static void tipo(Parser* p);
+static TipoSemantico tipo(Parser* p);
 static void bloco(Parser* p);
 static void listaComandos(Parser* p);
 static void comando(Parser* p);
@@ -18,20 +23,19 @@ static void iteracao(Parser* p);
 static void decisao(Parser* p);
 static void escrita(Parser* p);
 
-static void expressao(Parser* p);
-static void exprLogica(Parser* p);
-static void exprRelacional(Parser* p);
-static void exprAditiva(Parser* p);
-static void exprMultiplicativa(Parser* p);
-static void exprFator(Parser* p);
-static void exprBasica(Parser* p);
-
-
+static TipoSemantico expressao(Parser* p);
+static TipoSemantico exprLogica(Parser* p);
+static TipoSemantico exprRelacional(Parser* p);
+static TipoSemantico exprAditiva(Parser* p);
+static TipoSemantico exprMultiplicativa(Parser* p);
+static TipoSemantico exprFator(Parser* p);
+static TipoSemantico exprBasica(Parser* p);
 
 void parser_init(Parser* p, const char* codigoFonte) {
     p->fonte = codigoFonte;
     p->posicao = 0;
     p->linha = 1;
+    inicializarSemantico();
     avancar(p);
 }
 
@@ -39,6 +43,12 @@ void parser_analisar(Parser* p) {
     programa(p);
     if (p->tokenAtual.tipo != TOKEN_EOF) {
         erroSintaxe(p);
+    }
+
+    if (houveErroSemantico()) {
+        printf("Analise semantica: %d erro(s) encontrado(s).\n", totalErrosSemanticos());
+    } else {
+        printf("Analise semantica concluida sem erros.\n");
     }
 }
 
@@ -65,7 +75,6 @@ static void consumir(Parser* p, TipoDoToken tipoEsperado) {
 }
 
 
-
 static void programa(Parser* p) {
     consumir(p, TOKEN_PROGRAM);
     consumir(p, TOKEN_IDENTIFICADOR);
@@ -84,25 +93,51 @@ static void secaoVar(Parser* p) {
     }
 }
 
+// declVar: guarda os nomes da lista (a, b, c) e so declara na tabela
+// depois de ler o tipo, porque o tipo vem depois dos nomes.
 static void declVar(Parser* p) {
+    char nomes[MAX_DECL][MAX_NOME];
+    int linhas[MAX_DECL];
+    int n = 0;
+
+    snprintf(nomes[n], MAX_NOME, "%s", p->tokenAtual.texto);
+    linhas[n] = p->linha;
+    n++;
     consumir(p, TOKEN_IDENTIFICADOR);
+
     while (p->tokenAtual.tipo == TOKEN_VIRGULA) {
         consumir(p, TOKEN_VIRGULA);
+        if (n < MAX_DECL) {
+            snprintf(nomes[n], MAX_NOME, "%s", p->tokenAtual.texto);
+            linhas[n] = p->linha;
+            n++;
+        }
         consumir(p, TOKEN_IDENTIFICADOR);
     }
+
     consumir(p, TOKEN_DOIS_PONTOS);
-    tipo(p);
+    TipoSemantico t = tipo(p);
+
+    for (int i = 0; i < n; i++) {
+        declararVariavel(nomes[i], t, linhas[i]);
+    }
+
     consumir(p, TOKEN_PONTO_VIRGULA);
 }
 
-static void tipo(Parser* p) {
-    if (p->tokenAtual.tipo == TOKEN_INTEGER ||
-        p->tokenAtual.tipo == TOKEN_REAL ||
-        p->tokenAtual.tipo == TOKEN_CHAR) {
-        avancar(p);
+static TipoSemantico tipo(Parser* p) {
+    TipoSemantico t = TIPO_ERRO;
+    if (p->tokenAtual.tipo == TOKEN_INTEGER) {
+        t = TIPO_INTEGER;
+    } else if (p->tokenAtual.tipo == TOKEN_REAL) {
+        t = TIPO_REAL;
+    } else if (p->tokenAtual.tipo == TOKEN_CHAR) {
+        t = TIPO_CHARACTER;
     } else {
         erroSintaxe(p);
     }
+    avancar(p);
+    return t;
 }
 
 static void bloco(Parser* p) {
@@ -122,8 +157,6 @@ static void listaComandos(Parser* p) {
     }
 }
 
-
-
 static void comando(Parser* p) {
     if (p->tokenAtual.tipo == TOKEN_BEGIN) {
         bloco(p);
@@ -141,17 +174,26 @@ static void comando(Parser* p) {
     }
 }
 
+// Atribuicao: variavel := expressao;  (tipos devem ser iguais)
 static void atribuicao(Parser* p) {
+    char nome[MAX_NOME];
+    int linha = p->linha;
+    snprintf(nome, MAX_NOME, "%s", p->tokenAtual.texto);
+
     consumir(p, TOKEN_IDENTIFICADOR);
     consumir(p, TOKEN_ATRIBUICAO);
-    expressao(p);
+    TipoSemantico tipoExpr = expressao(p);
+    checarAtribuicao(nome, tipoExpr, linha);
     consumir(p, TOKEN_PONTO_VIRGULA);
 }
 
+// while/repeat: a condicao deve ser booleana
 static void iteracao(Parser* p) {
     if (p->tokenAtual.tipo == TOKEN_WHILE) {
         consumir(p, TOKEN_WHILE);
-        expressao(p);
+        int linha = p->linha;
+        TipoSemantico cond = expressao(p);
+        checarCondicao(cond, "while", linha);
         consumir(p, TOKEN_DO);
         comando(p);
     } else if (p->tokenAtual.tipo == TOKEN_REPEAT) {
@@ -160,14 +202,19 @@ static void iteracao(Parser* p) {
             comando(p);
         }
         consumir(p, TOKEN_UNTIL);
-        expressao(p);
+        int linha = p->linha;
+        TipoSemantico cond = expressao(p);
+        checarCondicao(cond, "repeat-until", linha);
         consumir(p, TOKEN_PONTO_VIRGULA);
     }
 }
 
+// if: a condicao deve ser booleana
 static void decisao(Parser* p) {
     consumir(p, TOKEN_IF);
-    expressao(p);
+    int linha = p->linha;
+    TipoSemantico cond = expressao(p);
+    checarCondicao(cond, "if", linha);
     consumir(p, TOKEN_THEN);
     comando(p);
     if (p->tokenAtual.tipo == TOKEN_ELSE) {
@@ -185,65 +232,112 @@ static void escrita(Parser* p) {
 }
 
 
-static void expressao(Parser* p) {
-    exprLogica(p);
+// ---------------- Expressoes: cada funcao devolve o TIPO da expressao ----------------
+
+static TipoSemantico expressao(Parser* p) {
+    return exprLogica(p);
 }
 
-static void exprLogica(Parser* p) {
-    exprRelacional(p);
+static TipoSemantico exprLogica(Parser* p) {
+    TipoSemantico esq = exprRelacional(p);
     while (p->tokenAtual.tipo == TOKEN_OR || p->tokenAtual.tipo == TOKEN_AND) {
+        OperadorSem op = (p->tokenAtual.tipo == TOKEN_OR) ? OP_OR : OP_AND;
+        int linha = p->linha;
         avancar(p);
-        exprRelacional(p);
+        TipoSemantico dir = exprRelacional(p);
+        esq = tipoBinario(op, esq, dir, linha);
     }
+    return esq;
 }
 
-static void exprRelacional(Parser* p) {
-    exprAditiva(p);
+static TipoSemantico exprRelacional(Parser* p) {
+    TipoSemantico esq = exprAditiva(p);
     while (p->tokenAtual.tipo == TOKEN_IGUAL || p->tokenAtual.tipo == TOKEN_DIFERENTE ||
            p->tokenAtual.tipo == TOKEN_MENOR_IGUAL || p->tokenAtual.tipo == TOKEN_MENOR ||
            p->tokenAtual.tipo == TOKEN_MAIOR_IGUAL || p->tokenAtual.tipo == TOKEN_MAIOR) {
+        OperadorSem op;
+        switch (p->tokenAtual.tipo) {
+            case TOKEN_IGUAL:       op = OP_IGUAL; break;
+            case TOKEN_DIFERENTE:   op = OP_DIFERENTE; break;
+            case TOKEN_MENOR_IGUAL: op = OP_MENOR_IGUAL; break;
+            case TOKEN_MENOR:       op = OP_MENOR; break;
+            case TOKEN_MAIOR_IGUAL: op = OP_MAIOR_IGUAL; break;
+            default:                op = OP_MAIOR; break;
+        }
+        int linha = p->linha;
         avancar(p);
-        exprAditiva(p);
+        TipoSemantico dir = exprAditiva(p);
+        esq = tipoBinario(op, esq, dir, linha);
     }
+    return esq;
 }
 
-static void exprAditiva(Parser* p) {
-    exprMultiplicativa(p);
+static TipoSemantico exprAditiva(Parser* p) {
+    TipoSemantico esq = exprMultiplicativa(p);
     while (p->tokenAtual.tipo == TOKEN_MAIS || p->tokenAtual.tipo == TOKEN_MENOS) {
+        OperadorSem op = (p->tokenAtual.tipo == TOKEN_MAIS) ? OP_SOMA : OP_SUB;
+        int linha = p->linha;
         avancar(p);
-        exprMultiplicativa(p);
+        TipoSemantico dir = exprMultiplicativa(p);
+        esq = tipoBinario(op, esq, dir, linha);
     }
+    return esq;
 }
 
-static void exprMultiplicativa(Parser* p) {
-    exprFator(p);
+static TipoSemantico exprMultiplicativa(Parser* p) {
+    TipoSemantico esq = exprFator(p);
     while (p->tokenAtual.tipo == TOKEN_MULT || p->tokenAtual.tipo == TOKEN_DIV_REAL ||
            p->tokenAtual.tipo == TOKEN_DIV_INT) {
+        OperadorSem op;
+        if (p->tokenAtual.tipo == TOKEN_MULT)          op = OP_MULT;
+        else if (p->tokenAtual.tipo == TOKEN_DIV_REAL) op = OP_DIV_REAL;
+        else                                           op = OP_DIV_INT;
+        int linha = p->linha;
         avancar(p);
-        exprFator(p);
+        TipoSemantico dir = exprFator(p);
+        esq = tipoBinario(op, esq, dir, linha);
     }
+    return esq;
 }
 
-static void exprFator(Parser* p) {
+static TipoSemantico exprFator(Parser* p) {
     if (p->tokenAtual.tipo == TOKEN_NOT) {
+        int linha = p->linha;
         avancar(p);
-        exprFator(p);
-    } else {
-        exprBasica(p);
+        TipoSemantico t = exprFator(p);
+        return tipoNot(t, linha);
+    } else if (p->tokenAtual.tipo == TOKEN_MENOS) {
+        // menos unario (exigido na analise semantica)
+        int linha = p->linha;
+        avancar(p);
+        TipoSemantico t = exprFator(p);
+        return tipoMenosUnario(t, linha);
     }
+    return exprBasica(p);
 }
 
-static void exprBasica(Parser* p) {
+static TipoSemantico exprBasica(Parser* p) {
+    TipoSemantico t = TIPO_ERRO;
+
     if (p->tokenAtual.tipo == TOKEN_ABRE_PAR) {
         consumir(p, TOKEN_ABRE_PAR);
-        expressao(p);
+        t = expressao(p);
         consumir(p, TOKEN_FECHA_PAR);
-    } else if (p->tokenAtual.tipo == TOKEN_LITERAL_INTEIRO ||
-               p->tokenAtual.tipo == TOKEN_LITERAL_REAL ||
-               p->tokenAtual.tipo == TOKEN_LITERAL_CHAR ||
-               p->tokenAtual.tipo == TOKEN_IDENTIFICADOR) {
+    } else if (p->tokenAtual.tipo == TOKEN_LITERAL_INTEIRO) {
+        t = TIPO_INTEGER;
+        avancar(p);
+    } else if (p->tokenAtual.tipo == TOKEN_LITERAL_REAL) {
+        t = TIPO_REAL;
+        avancar(p);
+    } else if (p->tokenAtual.tipo == TOKEN_LITERAL_CHAR) {
+        t = TIPO_CHARACTER;
+        avancar(p);
+    } else if (p->tokenAtual.tipo == TOKEN_IDENTIFICADOR) {
+        // consulta a tabela ANTES de avancar (o texto do token ainda e o nome)
+        t = tipoDaVariavel(p->tokenAtual.texto, p->linha);
         avancar(p);
     } else {
         erroSintaxe(p);
     }
+    return t;
 }

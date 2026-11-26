@@ -99,7 +99,7 @@ void imprimir(Hash *ha) {
 }
 
 void liberar(Hash *ha) {
-    if(ha != NULL) {
+    if(ha == NULL) {
         return;
 
     }
